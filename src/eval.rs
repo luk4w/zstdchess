@@ -29,13 +29,17 @@ struct Eval {
 struct Pv {
     cp: Option<i32>,
     mate: Option<i32>,
+    /// A variante em UCI, separada por espaços; o primeiro lance é o melhor.
+    line: String,
 }
 
 /// Uma linha da saída. `cp` e `mate` são do ponto de vista das brancas, como na fonte.
 #[derive(Serialize)]
 struct Sample {
     fen: String,
-    phase: &'static str,
+    /// O melhor lance da avaliação, em UCI.
+    #[serde(rename = "move")]
+    mv: String,
     cp: i32,
     mate: Option<i32>,
     depth: u32,
@@ -186,11 +190,12 @@ fn sample(line: &str, config: &EvalConfig) -> Result<(usize, Sample), usize> {
         }
         (None, None) => return Err(2),
     };
+    let mv = pv.line.split(' ').next().filter(|m| !m.is_empty()).ok_or(0usize)?;
     Ok((
         phase_index,
         Sample {
             fen: parsed.fen,
-            phase: phase.name(),
+            mv: mv.to_string(),
             cp,
             mate: pv.mate,
             depth: eval.depth,

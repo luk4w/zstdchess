@@ -53,7 +53,6 @@ struct Sample<'a> {
     /// O lance jogado a partir desta posição, em UCI.
     #[serde(rename = "move")]
     mv: String,
-    phase: &'static str,
     ply: usize,
     result: &'a str,
     white_elo: i32,
@@ -300,7 +299,6 @@ impl<'a> Sampler<'a> {
             let sample = Sample {
                 fen: pick.fen,
                 mv: pick.mv,
-                phase: phases[k].name(),
                 ply: pick.ply,
                 result: &hdrs.result,
                 white_elo,

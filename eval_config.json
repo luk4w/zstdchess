@@ -1,0 +1,24 @@
+{
+  "zstd_database": [
+    "db/lichess_db_eval.jsonl.zst"
+  ],
+  "name": "eval_phases",
+  "groups": {
+    "phases": [
+      "opening",
+      "middlegame",
+      "endgame"
+    ],
+    "cp": [
+      50,
+      150,
+      300,
+      600,
+      1500
+    ],
+    "size": 0
+  },
+  "position": {
+    "min_depth": 20
+  }
+}

@@ -1,32 +1,26 @@
 # ZstdChess
 
-Rust CLI that samples chess games from `.pgn.zst` dumps (e.g., Lichess monthly databases) into rating brackets, streaming and decompressing on the fly, without storing the full file.
+Rust CLI that samples chess data from `.zst` dumps, streaming and decompressing on the fly:
 
-Sources are read in order as a playlist; quotas and player counts carry over between files, and reading stops once every bracket is full.
+- **PGN games** (`.pgn.zst`): whole games by rating bracket, or positions by rating bracket × game phase.
+- **Evaluated positions** (`.jsonl.zst`, Lichess evaluation database format): positions by game phase × |cp| range.
+
+The kind is detected from the first source. Sources are read in order; reading stops once every group is full.
 
 ## Usage
 
 ```bash
-# uses config.json
-cargo run --release
-
-# uses classical.json
-./target/release/zstdchess.exe --config ./classical.json
-
-# replaces an existing output folder
-./target/release/zstdchess.exe --config ./blitz.json --overwrite
+./target/release/zstdchess.exe --config pgn_config.json
+./target/release/zstdchess.exe --config eval_config.json
 ```
 
-Output: `output/<name>/bracket_*.pgn` and `summary.txt` (discards per filter, games per bracket).
+Output: one file per group in `output/<name>/` and `summary.txt`. Running again with the same `name` replaces them.
 
-## Configuration
+## PGN games
 
 ```json
 {
-  "zstd_database": [
-    "db/lichess_db_standard_rated_2026-08.pgn.zst",
-    "https://database.lichess.org/standard/lichess_db_standard_rated_2026-07.pgn.zst"
-  ],
+  "zstd_database": ["db/lichess_db_standard_rated_2026-08.pgn.zst"],
   "name": "2026_rapid_256",
   "groups": {
     "events": ["Rated Rapid game"],
@@ -36,28 +30,47 @@ Output: `output/<name>/bracket_*.pgn` and `summary.txt` (discards per filter, ga
     "end": 2600,
     "interval": 200,
     "delta": 100,
-    "size": 256
+    "size": 256,
+    "phases": ["opening", "middlegame", "endgame"]
   },
-  "player": {
-    "quota": 3,
-    "banned_string": ["BOT"],
-    "required_string": []
-  }
+  "player": { "quota": 3, "banned_string": ["BOT"], "required_string": [] }
 }
 ```
 
-- `zstd_database`: local paths or HTTP(S) URLs, read in order.
-- `name`: output subfolder in `output/`.
-- `events`, `time_controls`: accepted `Event` / `TimeControl` values, exact match; empty = any. `"Rated Rapid game"` excludes tournament games.
-- `min_plies`: minimum half-moves; `0` = none.
-- `start`, `end`, `interval`: brackets of `interval` points from `start`; `end` and above go to the `plus` bracket.
+- `zstd_database`: local paths or HTTP(S) URLs.
+- `events`, `time_controls`: accepted header values; empty = any.
+- `min_plies`: minimum half-moves.
+- `start`, `end`, `interval`: rating brackets; `end` and above go to the `plus` bracket.
 - `delta`: maximum rating difference between the players.
-- `size`: games per bracket; `0` = unlimited.
+- `size`: items per group; `0` = unlimited.
+- `phases` (optional): without it, games go to `bracket_*.pgn`; with it, positions go to `bracket_*_<phase>.jsonl.zst`, at most one per phase per game (first 8 plies skipped, no repeated positions).
 - `quota`: maximum games per player; `0` = unlimited.
-- `banned_string`: titles to exclude. `required_string`: at least one player must have one of these titles.
+- `banned_string` / `required_string`: excluded / required titles.
 
-## Brackets
+A game goes to the higher-rated player's bracket, or to the lower-rated player's when the first is full or out of range.
 
-Each game goes to the bracket of the higher-rated player, or to the lower-rated player's bracket when the first is full or out of range. The `start` bracket (`bracket_<start>_minus.pgn`) therefore also holds opponents rated below `start`.
+Position line: `{"fen", "move" (played), "ply", "result", "white_elo", "black_elo"}`.
 
-Games are read once, in file order, and all brackets fill in parallel.
+## Evaluated positions
+
+```json
+{
+  "zstd_database": ["db/lichess_db_eval.jsonl.zst"],
+  "name": "eval_phases",
+  "groups": {
+    "phases": ["opening", "middlegame", "endgame"],
+    "cp": [50, 150, 300, 600, 1500],
+    "size": 100000
+  },
+  "position": { "min_depth": 20 }
+}
+```
+
+- `cp`: |cp| range limits; `[50, 150]` gives `0_49`, `50_149`, `150_plus`.
+- `min_depth`: the deepest evaluation is used, skipped if shallower.
+
+Files: `<phase>_<range>.jsonl.zst`. Line: `{"fen", "move" (best), "cp", "mate", "depth"}`, from White's point of view; cp capped at ±4000, mate = ±4000.
+
+## Game phase
+
+Lichess `Divider`: middlegame at ≤ 10 major/minor pieces, a back rank with < 4 pieces, or enough mixing; endgame at ≤ 6 major/minor pieces.

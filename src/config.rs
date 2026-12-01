@@ -16,30 +16,34 @@ pub struct PgnConfig {
 #[derive(Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct GroupsConfig {
-    /// Valores aceitos do cabeçalho Event (igualdade exata). Vazio = qualquer um.
+    /// Valores aceitos do cabeçalho Event (igualdade exata). 
+    /// Vazio = qualquer um.
     pub events: Vec<String>,
-    /// Valores aceitos do cabeçalho TimeControl (igualdade exata). Vazio = qualquer um.
+    /// Valores aceitos do cabeçalho TimeControl (igualdade exata). 
+    /// Vazio = qualquer um.
     #[serde(default)]
     pub time_controls: Vec<String>,
-    /// Número mínimo de plies (meio-lances) no movetext. 0 = sem mínimo.
+    /// Número mínimo de plies (meio-lances) no movetext. 
+    /// 0 = sem mínimo.
     #[serde(default)]
     pub min_plies: u32,
     pub start: u32,
     pub end: u32,
     pub interval: u32,
     pub delta: i32,
-    /// Partidas por faixa, ou posições por faixa e fase quando há `phases`. 0 = sem limite.
+    /// Partidas por faixa, ou posições por faixa e fase quando há `phases`. 
+    /// 0 = sem limite.
     pub size: u32,
-    /// Vazio: as partidas inteiras vão para as faixas. Senão, tira posições das partidas, um grupo por
-    /// faixa e fase, no máximo uma posição por fase de cada partida.
+    /// Vazio: as partidas inteiras vão para as faixas
+    /// Senão, tira posições das partidas, um grupo por faixa e fase, no máximo uma posição por fase de cada partida.
     #[serde(default)]
     pub phases: Vec<Phase>,
-    /// Modo posições: meio-lances anteriores gravados com cada posição (a posição do início da janela e os
-    /// lances até a amostra), para modelos que olham o histórico. 0 = sem janela.
+    /// Modo posições: meio-lances anteriores gravados com cada posição (a posição do início da janela e os  lances até a amostra), para modelos que olham o histórico. 
+    /// 0 = sem janela.
     #[serde(default)]
     pub window: u32,
-    /// Modo posições: pula as posições em que quem joga tem menos que isso no relógio (segundos), e as
-    /// partidas sem `[%clk]`. 0 = sem filtro.
+    /// Modo posições: pula as posições em que quem joga tem menos que isso no relógio (segundos), e as partidas sem `[%clk]`. 
+    /// 0 = sem filtro.
     #[serde(default)]
     pub min_clock: f64,
 }
@@ -64,8 +68,8 @@ impl GroupsConfig {
     }
 }
 
-/// Configuração para fontes `.jsonl.zst` de posições avaliadas (o banco de avaliações do Lichess):
-/// posições distribuídas em grupos de fase e avaliação.
+/// Configuração para fontes `.jsonl.zst` de posições avaliadas
+/// posições distribuídas em grupos de fase e avaliação
 #[derive(Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct EvalConfig {
@@ -81,7 +85,9 @@ pub struct EvalConfig {
 pub struct EvalGroups {
     /// Fases aceitas; as outras são puladas.
     pub phases: Vec<Phase>,
-    /// Limites das faixas de |cp|, em ordem crescente: [50, 150] dá 0-49, 50-149 e 150+. Mates vão para a última faixa.
+    /// Limites das faixas de |cp|, em ordem crescente: 
+    /// [50, 150] dá 0-49, 50-149 e 150+
+    /// Mates vão para a última faixa.
     pub cp: Vec<i32>,
     /// Posições por fase e faixa. 0 = sem limite.
     pub size: u32,
@@ -90,7 +96,7 @@ pub struct EvalGroups {
 #[derive(Deserialize, Debug, Default)]
 #[serde(deny_unknown_fields)]
 pub struct PositionConfig {
-    /// Avaliações mais rasas que isso são puladas (vale a avaliação mais funda de cada posição).
+    /// Avaliações mais rasas que isso são puladas
     #[serde(default)]
     pub min_depth: u32,
 }

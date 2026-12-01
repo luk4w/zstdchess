@@ -1,0 +1,15 @@
+{
+  "zstd_database": ["D:/Downloads/lichess_database/lichess_db_standard_rated_2026-10.pgn.zst"],
+  "name": "blitz_test_2026-10",
+  "groups": {
+    "events": ["Rated Blitz game"],
+    "time_controls": ["180+0"],
+    "min_plies": 10,
+    "start": 800,
+    "end": 2600,
+    "interval": 200,
+    "delta": 100,
+    "size": 2000
+  },
+  "player": { "quota": 3, "banned_string": ["BOT"], "required_string": [] }
+}

@@ -11,8 +11,8 @@ use serde::Serialize;
 use shakmaty::fen::Fen;
 use shakmaty::san::San;
 use shakmaty::zobrist::Zobrist64;
-use shakmaty::{CastlingMode, Chess, EnPassantMode, Position};
-use std::collections::{HashMap, HashSet};
+use shakmaty::{CastlingMode, Chess, EnPassantMode, Move, Position};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 /// Os primeiros plies de uma partida são pulados ao tirar posições: se repetem na maioria das partidas.
 const SKIP_PLIES: usize = 8;
@@ -57,6 +57,24 @@ struct Sample<'a> {
     result: &'a str,
     white_elo: i32,
     black_elo: i32,
+    /// Zobrist da posição (peças, quem joga, roques, en passant), em hexadecimal: o mesmo valor usado para
+    /// não repetir posições.
+    hash: String,
+    /// Com `window`: a posição `window_moves.len()` meio-lances antes desta...
+    #[serde(skip_serializing_if = "Option::is_none")]
+    window_fen: Option<String>,
+    /// ...e os lances (UCI) que levam dela até esta.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    window_moves: Vec<String>,
+    /// Relógio de quem joga antes do lance e depois dele, em segundos (`[%clk]`; antes do primeiro lance de
+    /// cada lado vale a base do TimeControl).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    clock: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    clock_after: Option<f64>,
+    /// `[%eval]` desta posição (anotado depois do lance anterior), em cp das brancas, mate = ±4000.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    eval: Option<i32>,
 }
 
 struct Pick {
@@ -64,6 +82,11 @@ struct Pick {
     mv: String,
     ply: usize,
     hash: u64,
+    window_fen: Option<String>,
+    window_moves: Vec<String>,
+    clock: Option<f64>,
+    clock_after: Option<f64>,
+    eval: Option<i32>,
 }
 
 struct Sampler<'a> {
@@ -263,19 +286,33 @@ impl<'a> Sampler<'a> {
     /// Reproduz a partida e grava no máximo uma posição por fase nos grupos da faixa que têm espaço,
     /// sorteada entre as posições daquela fase ainda não tiradas. Devolve quantas foram gravadas.
     fn take_positions(&mut self, game: &str, hdrs: &GameHeaders, bracket: usize) -> usize {
-        let phases = &self.config.groups.phases;
+        let groups = &self.config.groups;
+        let phases = &groups.phases;
+        let window = groups.window as usize;
+        let min_clock = groups.min_clock;
         let first = self.bracket_buckets(bracket).start;
         let mut picks: Vec<Option<Pick>> = phases.iter().map(|_| None).collect();
         let mut candidates = vec![0u64; phases.len()];
 
+        // relógio de cada lado antes do lance (0 = brancas); antes do primeiro lance, a base do TimeControl
+        let base = time_control_base(&hdrs.time_control);
+        let mut clocks = [base, base];
+        // [%eval] da posição atual (o anotado depois do lance anterior)
+        let mut eval = None;
+        // as últimas `window` posições e os lances jogados nelas
+        let mut history: VecDeque<(Chess, Move)> = VecDeque::with_capacity(window + 1);
+
         let mut pos = Chess::default();
         let mut divider = Divider::default();
-        for (ply, san) in pgn::san_moves(pgn::movetext(game)).enumerate() {
-            let Some(mv) = san.parse::<San>().ok().and_then(|s| s.to_move(&pos).ok()) else {
+        for (ply, ann) in pgn::annotated_moves(pgn::movetext(game)).into_iter().enumerate() {
+            let Some(mv) = ann.san.parse::<San>().ok().and_then(|s| s.to_move(&pos).ok()) else {
                 break;
             };
+            let side = ply % 2;
+            let clock = clocks[side];
             let phase = divider.next(pos.board());
-            if ply >= SKIP_PLIES {
+            let clock_ok = min_clock <= 0.0 || clock.is_some_and(|c| c >= min_clock);
+            if ply >= SKIP_PLIES && clock_ok {
                 if let Some(k) = phases.iter().position(|&p| p == phase) {
                     let hash = pos.zobrist_hash::<Zobrist64>(EnPassantMode::Legal).0;
                     if self.buckets.has_room(first + k) && !self.seen.contains(&hash) {
@@ -283,12 +320,40 @@ impl<'a> Sampler<'a> {
                         candidates[k] += 1;
                         if self.random_below(candidates[k]) == 0 {
                             let fen = Fen::from_position(&pos, EnPassantMode::Legal).to_string();
-                            let mv = mv.to_uci(CastlingMode::Standard).to_string();
-                            picks[k] = Some(Pick { fen, mv, ply, hash });
+                            let uci = mv.to_uci(CastlingMode::Standard).to_string();
+                            let window_fen = history
+                                .front()
+                                .filter(|_| window > 0)
+                                .map(|(p, _)| Fen::from_position(p, EnPassantMode::Legal).to_string());
+                            let window_moves = history
+                                .iter()
+                                .map(|(_, m)| m.to_uci(CastlingMode::Standard).to_string())
+                                .collect();
+                            picks[k] = Some(Pick {
+                                fen,
+                                mv: uci,
+                                ply,
+                                hash,
+                                window_fen,
+                                window_moves,
+                                clock,
+                                clock_after: ann.clock,
+                                eval,
+                            });
                         }
                     }
                 }
             }
+            if window > 0 {
+                history.push_back((pos.clone(), mv.clone()));
+                if history.len() > window {
+                    history.pop_front();
+                }
+            }
+            if ann.clock.is_some() {
+                clocks[side] = ann.clock;
+            }
+            eval = ann.eval;
             pos.play_unchecked(mv);
         }
 
@@ -303,6 +368,12 @@ impl<'a> Sampler<'a> {
                 result: &hdrs.result,
                 white_elo,
                 black_elo,
+                hash: format!("{:016x}", pick.hash),
+                window_fen: pick.window_fen,
+                window_moves: pick.window_moves,
+                clock: pick.clock,
+                clock_after: pick.clock_after,
+                eval: pick.eval,
             };
             let mut line = serde_json::to_vec(&sample).expect("serialize sample");
             line.push(b'\n');
@@ -359,6 +430,8 @@ impl<'a> Sampler<'a> {
                 "Phases: {:?} (first {} plies skipped)\n",
                 names, SKIP_PLIES
             ));
+            s.push_str(&format!("History window: {} plies\n", groups.window));
+            s.push_str(&format!("Min clock of the side to move: {} s\n", groups.min_clock));
         }
         s.push_str(&format!("Games parsed: {}\n", self.games));
         let complete = if groups.size == 0 {
@@ -397,6 +470,11 @@ impl<'a> Sampler<'a> {
         }
         s
     }
+}
+
+/// Base do TimeControl em segundos ("180+0" -> 180); None para "-" (correspondência) ou formato desconhecido.
+fn time_control_base(tc: &str) -> Option<f64> {
+    tc.split('+').next()?.parse().ok()
 }
 
 fn ratings(hdrs: &GameHeaders) -> Option<(i32, i32)> {

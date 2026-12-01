@@ -34,6 +34,14 @@ pub struct GroupsConfig {
     /// faixa e fase, no máximo uma posição por fase de cada partida.
     #[serde(default)]
     pub phases: Vec<Phase>,
+    /// Modo posições: meio-lances anteriores gravados com cada posição (a posição do início da janela e os
+    /// lances até a amostra), para modelos que olham o histórico. 0 = sem janela.
+    #[serde(default)]
+    pub window: u32,
+    /// Modo posições: pula as posições em que quem joga tem menos que isso no relógio (segundos), e as
+    /// partidas sem `[%clk]`. 0 = sem filtro.
+    #[serde(default)]
+    pub min_clock: f64,
 }
 
 #[derive(Deserialize, Debug)]

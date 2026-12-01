@@ -1,0 +1,18 @@
+{
+  "zstd_database": ["D:/Downloads/lichess_database/lichess_db_standard_rated_2026-09.pgn.zst"],
+  "name": "blitz_train_2026-09",
+  "groups": {
+    "events": ["Rated Blitz game"],
+    "time_controls": ["180+0"],
+    "min_plies": 10,
+    "start": 800,
+    "end": 2600,
+    "interval": 200,
+    "delta": 100,
+    "size": 1000000,
+    "phases": ["opening", "middlegame", "endgame"],
+    "window": 7,
+    "min_clock": 30
+  },
+  "player": { "quota": 50, "banned_string": ["BOT"], "required_string": [] }
+}

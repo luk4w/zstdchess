@@ -44,12 +44,25 @@ Output: one file per group in `output/<name>/` and `summary.txt`. Running again 
 - `delta`: maximum rating difference between the players.
 - `size`: items per group; `0` = unlimited.
 - `phases` (optional): without it, games go to `bracket_*.pgn`; with it, positions go to `bracket_*_<phase>.jsonl.zst`, at most one per phase per game (first 8 plies skipped, no repeated positions).
+- `window` (optional, positions mode): half-moves of history saved with each position; `0` = none.
+- `min_clock` (optional, positions mode): skip positions where the side to move has less than this many seconds on
+  the clock, and games without `[%clk]`; `0` = no filter.
 - `quota`: maximum games per player; `0` = unlimited.
 - `banned_string` / `required_string`: excluded / required titles.
 
 A game goes to the higher-rated player's bracket, or to the lower-rated player's when the first is full or out of range.
 
-Position line: `{"fen", "move" (played), "ply", "result", "white_elo", "black_elo"}`.
+Position line: `{"fen", "move" (played), "ply", "result", "white_elo", "black_elo", "hash"}`, plus, when available:
+
+- `window_fen`, `window_moves`: the position `window` half-moves earlier and the UCI moves from it to this one
+  (replaying them gives `fen`);
+- `clock`, `clock_after`: clock of the side to move before and after the move, in seconds (`[%clk]`; before a
+  side's first move, the TimeControl base). Lichess dumps record whole seconds;
+- `eval`: `[%eval]` of this position (annotated after the previous move), White's cp, capped at ±4000, mate = ±4000.
+  Only analysed games have it (about 7.5% of 180+0 positions in a 2026-10 sample).
+
+`hash` is the Zobrist key of the position (pieces, side to move, castling, en passant) in hex, the same key used to
+skip repeated positions.
 
 ## Evaluated positions
 

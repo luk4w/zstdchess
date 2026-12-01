@@ -1,0 +1,18 @@
+{
+  "zstd_database": ["https://database.lichess.org/standard/lichess_db_standard_rated_2026-10.pgn.zst"],
+  "name": "smoke_blitz_window",
+  "groups": {
+    "events": ["Rated Blitz game"],
+    "time_controls": ["180+0"],
+    "min_plies": 10,
+    "start": 800,
+    "end": 2600,
+    "interval": 200,
+    "delta": 100,
+    "size": 20,
+    "phases": ["opening", "middlegame", "endgame"],
+    "window": 7,
+    "min_clock": 30
+  },
+  "player": { "quota": 3, "banned_string": ["BOT"], "required_string": [] }
+}

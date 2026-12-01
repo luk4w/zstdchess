@@ -178,6 +178,117 @@ impl<'a> Iterator for SanMoves<'a> {
     }
 }
 
+/// Mesma convenção do modo de avaliações e do dataset do tfird: |cp| tem teto e mate conta como o teto.
+const CP_CLAMP: i32 = 4000;
+
+/// Um lance da linha principal com o que o Lichess anota no comentário logo depois dele.
+#[derive(Debug, PartialEq)]
+pub struct Annotated<'a> {
+    pub san: &'a str,
+    /// `[%clk h:mm:ss]`: relógio de quem fez o lance, depois dele, em segundos.
+    pub clock: Option<f64>,
+    /// `[%eval x]` / `[%eval #n]`: avaliação da posição depois do lance, em cp das brancas (mate = ±teto).
+    pub eval: Option<i32>,
+}
+
+/// Os lances da linha principal com o relógio e a avaliação dos comentários que vêm logo depois de cada um.
+/// Mesma tokenização de `san_moves`; os comentários dentro de variantes são ignorados.
+pub fn annotated_moves(movetext: &str) -> Vec<Annotated<'_>> {
+    let bytes = movetext.as_bytes();
+    let mut out: Vec<Annotated> = Vec::new();
+    let (mut i, mut depth) = (0usize, 0u32);
+    while i < bytes.len() {
+        match bytes[i] {
+            b'{' => {
+                let start = i + 1;
+                while i < bytes.len() && bytes[i] != b'}' {
+                    i += 1;
+                }
+                let comment = &movetext[start.min(i)..i];
+                i += 1;
+                if depth == 0 {
+                    if let Some(last) = out.last_mut() {
+                        last.clock = last.clock.or_else(|| clock_tag(comment));
+                        last.eval = last.eval.or_else(|| eval_tag(comment));
+                    }
+                }
+            }
+            b';' => {
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'(' => {
+                depth += 1;
+                i += 1;
+            }
+            b')' => {
+                depth = depth.saturating_sub(1);
+                i += 1;
+            }
+            c if c.is_ascii_whitespace() => i += 1,
+            _ => {
+                let start = i;
+                while i < bytes.len()
+                    && !bytes[i].is_ascii_whitespace()
+                    && !matches!(bytes[i], b'{' | b'}' | b'(' | b')' | b';')
+                {
+                    i += 1;
+                }
+                if depth > 0 {
+                    continue;
+                }
+                let token = &movetext[start..i];
+                if token.starts_with('$') || matches!(token, "1-0" | "0-1" | "1/2-1/2" | "*") {
+                    continue;
+                }
+                let rest = token.trim_start_matches(|c: char| c.is_ascii_digit());
+                let san = if rest.len() < token.len() && rest.starts_with('.') {
+                    rest.trim_start_matches('.')
+                } else {
+                    token
+                };
+                if !san.is_empty() {
+                    out.push(Annotated {
+                        san,
+                        clock: None,
+                        eval: None,
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// O valor de `[%tag valor]` dentro de um comentário.
+fn tag<'a>(comment: &'a str, name: &str) -> Option<&'a str> {
+    let start = comment.find(name)? + name.len();
+    let rest = comment[start..].trim_start();
+    Some(&rest[..rest.find(']')?])
+}
+
+/// `h:mm:ss` ou `h:mm:ss.d` -> segundos.
+fn clock_tag(comment: &str) -> Option<f64> {
+    let value = tag(comment, "[%clk")?.trim();
+    let mut total = 0.0;
+    for part in value.split(':') {
+        total = total * 60.0 + part.parse::<f64>().ok()?;
+    }
+    Some(total)
+}
+
+/// `0.17` (peões) ou `#-3` (mate) -> cp das brancas, com teto.
+fn eval_tag(comment: &str) -> Option<i32> {
+    let value = tag(comment, "[%eval")?.trim();
+    if let Some(mate) = value.strip_prefix('#') {
+        mate.parse::<i32>().ok()?;
+        return Some(if mate.starts_with('-') { -CP_CLAMP } else { CP_CLAMP });
+    }
+    let pawns: f64 = value.parse().ok()?;
+    Some(((pawns * 100.0).round() as i32).clamp(-CP_CLAMP, CP_CLAMP))
+}
+
 /// Número de plies de um movetext, contando no máximo `limit`.
 pub fn count_plies(movetext: &str, limit: u32) -> u32 {
     san_moves(movetext).take(limit as usize).count() as u32
@@ -185,7 +296,32 @@ pub fn count_plies(movetext: &str, limit: u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{count_plies, parse_header, san_moves};
+    use super::{Annotated, annotated_moves, count_plies, parse_header, san_moves};
+
+    #[test]
+    fn reads_clock_and_eval_of_each_move() {
+        let mt = "1. e4 { [%eval 0.17] [%clk 0:03:00] } 1... c5 { [%eval 0.3] [%clk 0:02:58] } \
+                  2. Nf3 { [%clk 0:02:57.5] } 2... d6 { [%eval #-3] [%clk 0:02:50] } \
+                  3. d4 (3. Bb5+ { [%clk 0:00:01] } Bd7) 3... cxd4 { [%eval -0.5] } 0-1";
+        let moves = annotated_moves(mt);
+        let san: Vec<_> = moves.iter().map(|m| m.san).collect();
+        assert_eq!(san, ["e4", "c5", "Nf3", "d6", "d4", "cxd4"]);
+        assert_eq!(
+            moves[0],
+            Annotated {
+                san: "e4",
+                clock: Some(180.0),
+                eval: Some(17)
+            }
+        );
+        assert_eq!(moves[1].eval, Some(30));
+        assert_eq!(moves[2].clock, Some(177.5));
+        assert_eq!(moves[2].eval, None);
+        assert_eq!(moves[3].eval, Some(-4000));
+        // o comentário da variante não vai para 3. d4
+        assert_eq!(moves[4].clock, None);
+        assert_eq!(moves[5].eval, Some(-50));
+    }
 
     #[test]
     fn counts_lichess_movetext_with_clocks() {

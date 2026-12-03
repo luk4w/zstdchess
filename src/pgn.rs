@@ -248,6 +248,8 @@ pub fn annotated_moves(movetext: &str) -> Vec<Annotated<'_>> {
                 } else {
                     token
                 };
+                // o Lichess cola ?, ??, ?!, ! no lance das partidas analisadas, e o San não os aceita
+                let san = san.trim_end_matches(['?', '!']);
                 if !san.is_empty() {
                     out.push(Annotated {
                         san,
@@ -297,6 +299,19 @@ pub fn count_plies(movetext: &str, limit: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::{Annotated, annotated_moves, count_plies, parse_header, san_moves};
+
+    #[test]
+    fn annotated_moves_drop_lichess_glyphs() {
+        // partidas analisadas trazem ?, ??, ?!, ! colados no lance; o San não os aceita
+        let mt = "1. e4 { [%eval 0.2] } 1... f6?! { [%eval 0.9] } 2. d4 { [%eval 0.9] } 2... g5?? { [%eval #1] } 3. Qh5#! 1-0";
+        let moves = annotated_moves(mt);
+        let san: Vec<_> = moves.iter().map(|m| m.san).collect();
+        assert_eq!(san, ["e4", "f6", "d4", "g5", "Qh5#"]);
+        for san in san {
+            assert!(san.parse::<shakmaty::san::San>().is_ok(), "{san}");
+        }
+        assert!("f6?!".parse::<shakmaty::san::San>().is_err());
+    }
 
     #[test]
     fn reads_clock_and_eval_of_each_move() {
